@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Anielle AI</title>
+  <link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <!-- Apply the saved theme before first paint so there's no light/dark flash.
+       Reads the settings document, then the legacy theme key. Keep the accepted
+       values in sync with THEMES in settings.js. -->
+  <script>
+    (function () {
+      var pref = "system";
+      var appearance = {};
+      var language = {};
+      try {
+        var raw = localStorage.getItem("chat-app:settings");
+        var saved = raw ? JSON.parse(raw) : null;
+        appearance = (saved && saved.appearance) || {};
+        language = (saved && saved.language) || {};
+        pref = appearance.theme || localStorage.getItem("chat-app:theme") || "system";
+      } catch (e) {}
+      if (pref !== "light" && pref !== "dark" && pref !== "system") pref = "system";
+      var dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      var root = document.documentElement;
+      root.dataset.theme = dark ? "dark" : "light";
+      if (appearance.textSize && appearance.textSize !== "default") root.dataset.textSize = appearance.textSize;
+      if (appearance.font && appearance.font !== "system") root.dataset.font = appearance.font;
+      if (appearance.motion === "reduce") root.dataset.motion = "reduce";
+      if (appearance.density === "compact" || appearance.density === "comfortable" || appearance.density === "spacious") {
+        root.dataset.density = appearance.density;
+      }
+      if (language.interface === "es" || language.interface === "ar") {
+        root.lang = language.interface;
+        root.dir = language.interface === "ar" ? "rtl" : "ltr";
+      }
+    })();
+  </script>
+  <!-- Markdown and syntax highlighting. The app falls back to plain text if these fail to load. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"
+          integrity="sha384-wLhprpjsmjc/XYIcF+LpMxd8yS1gss6jhevOp6F6zhiIoFK6AmHtm4bGKtehTani"
+          crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.10.0/highlight.min.js"
+          integrity="sha384-GdEWAbCjn+ghjX0gLx7/N1hyTVmPAjdC2OvoAA0RyNcAOhqwtT8qnbCxWle2+uJX"
+          crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="app" id="app" data-sidebar="open">
+
+    <!-- Sidebar: column on wide screens, off-canvas drawer on narrow ones -->
+    <aside class="sidebar" id="sidebar" aria-label="Chats">
+      <div class="sidebar__brand">
+        <div class="brand">
+          <img class="brand-logo brand-logo--light" src="assets/anielle-ai-mark-light.png" alt="Anielle AI" width="24" height="24">
+          <img class="brand-logo brand-logo--dark" src="assets/anielle-ai-mark-dark.png" alt="Anielle AI" width="24" height="24">
+          <span class="brand__name" aria-hidden="true">Anielle AI</span>
+        </div>
+        <button type="button" class="icon-button" id="sidebar-close" aria-label="Close sidebar"
+                aria-controls="sidebar" title="Close sidebar">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+      </div>
+
+      <nav class="nav-list" aria-label="Shortcuts">
+        <button type="button" class="nav-row" id="new-chat">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span data-i18n="newChat">New chat</span>
+        </button>
+        <button type="button" class="nav-row" id="open-search" aria-controls="chat-search">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span data-i18n="searchAction">Search</span>
+        </button>
+        <button type="button" class="nav-row" id="open-projects" aria-haspopup="dialog" aria-controls="settings-dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+          <span data-i18n="projects">Projects</span>
+        </button>
+        <button type="button" class="nav-row" id="private-chat">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <span data-i18n="privateChat">Private chat</span>
+        </button>
+      </nav>
+
+      <div class="sidebar__search" id="chat-search-wrap" hidden>
+        <label class="visually-hidden" for="chat-search">Search chats</label>
+        <input type="search" class="input" id="chat-search" placeholder="Search chats" data-i18n-placeholder="search" autocomplete="off">
+      </div>
+
+      <nav class="sidebar__history" aria-label="Chat history">
+        <ul class="chat-list" id="chat-list"></ul>
+        <p class="empty-state empty-state--compact" id="chat-list-empty" hidden></p>
+        <h2 class="history-label" id="archived-heading" hidden data-i18n="archived">Archived</h2>
+        <ul class="chat-list" id="archived-list" hidden></ul>
+        <p class="empty-state empty-state--compact" id="archived-empty" hidden></p>
+      </nav>
+
+      <div class="sidebar__footer">
+        <button type="button" class="button button--ghost" id="open-settings" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+          <span data-i18n="settings">Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Click-to-close backdrop behind the drawer (narrow screens only) -->
+    <div class="scrim" id="scrim" hidden></div>
+
+    <main class="main" data-home="true">
+      <header class="topbar">
+        <button type="button" class="icon-button" id="sidebar-toggle" aria-label="Open sidebar"
+                aria-controls="sidebar" aria-expanded="true" title="Toggle sidebar">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <h1 class="topbar__title" id="chat-title">New chat</h1>
+        <label class="visually-hidden" for="chat-project" data-i18n="projects">Projects</label>
+        <select class="input project-select" id="chat-project"></select>
+        <p class="model-info" id="model-info">
+          <span class="visually-hidden">Model: </span>
+          <span class="model-info__name" id="model-name"></span>
+          <span class="badge" id="model-mode"></span>
+        </p>
+      </header>
+
+      <div class="banner banner--warning" id="offline-banner" role="status" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01M3 3l18 18"/></svg>
+        <span data-i18n="offlineBanner">You're offline. Your chats and drafts are safe; messages can be sent once you're back online.</span>
+      </div>
+
+      <div class="stage">
+      <section class="messages" id="messages" role="log" aria-label="Messages">
+        <div class="messages__inner" id="messages-inner"></div>
+      </section>
+
+      <!-- Plain-words status for screen readers (the visible status is decorative) -->
+      <div class="visually-hidden" id="sr-status" role="status" aria-live="polite"></div>
+
+      <div class="welcome-bar" id="messages-empty">
+        <div class="welcome">
+          <img class="welcome-logo welcome-logo--light" src="assets/anielle-ai-mark-light.png" alt="Anielle AI" width="22" height="22">
+          <img class="welcome-logo welcome-logo--dark" src="assets/anielle-ai-mark-dark.png" alt="Anielle AI" width="22" height="22">
+          <h2 class="welcome-heading" id="welcome-heading"></h2>
+        </div>
+      </div>
+
+      <form class="composer" id="composer">
+        <button type="button" class="jump-latest" id="jump-latest" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+          Jump to latest
+        </button>
+        <div class="composer__notice" id="composer-notice" role="alert"></div>
+        <div class="composer__inner">
+          <button type="button" class="icon-button" id="attach" aria-label="Add a text file" title="Add a text file">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>
+          </button>
+          <input type="file" id="file-input" hidden multiple>
+          <button type="button" class="icon-button" id="mic" data-i18n-label="mic" aria-label="Dictate" title="Dictate">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg>
+          </button>
+          <label class="visually-hidden" for="prompt" data-i18n="message">Message</label>
+          <textarea id="prompt" rows="1" placeholder="Message" data-i18n-placeholder="message" enterkeyhint="send"
+                    aria-describedby="prompt-hint"></textarea>
+          <button type="submit" class="icon-button icon-button--send" id="send" aria-label="Send message" title="Send">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+          <button type="button" class="icon-button icon-button--send" id="stop" aria-label="Stop generating" title="Stop" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+        <p class="instructions-flag" id="instructions-flag" hidden><span data-i18n="instructionsOn">Custom instructions are on</span></p>
+        <p class="context-note" id="context-note" hidden></p>
+        <p class="composer__footer">
+          <span class="composer__hint" id="prompt-hint" data-i18n="hint">Enter to send, Shift+Enter for a new line. </span>
+          <span data-i18n="mistakes">AI can make mistakes. Check important information.</span>
+        </p>
+      </form>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog__header">
+      <h2 class="dialog__title" id="settings-title" data-i18n="settings">Settings</h2>
+      <button type="button" class="icon-button" id="settings-close" aria-label="Close settings" title="Close">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="dialog__body">
+    <section class="dialog__section" aria-labelledby="settings-theme">
+      <h3 id="settings-theme" data-i18n="appearance">Appearance</h3>
+      <fieldset class="segmented" id="theme-options">
+        <legend class="visually-hidden" data-i18n="theme">Theme</legend>
+        <label><input type="radio" name="theme" value="system"> <span data-i18n="system">System</span></label>
+        <label><input type="radio" name="theme" value="light"> <span data-i18n="light">Light</span></label>
+        <label><input type="radio" name="theme" value="dark"> <span data-i18n="dark">Dark</span></label>
+      </fieldset>
+      <label class="field"><span data-i18n="textSize">Text size</span>
+        <select class="input" id="text-size">
+          <option value="small" data-i18n="small">Small</option>
+          <option value="default" data-i18n="medium">Default</option>
+          <option value="large" data-i18n="large">Large</option>
+          <option value="xlarge" data-i18n="extraLarge">Extra large</option>
+        </select>
+      </label>
+      <label class="field"><span data-i18n="font">Font</span>
+        <select class="input" id="font-choice">
+          <option value="system" data-i18n="fontSystem">System</option>
+          <option value="serif" data-i18n="fontSerif">Serif</option>
+          <option value="mono" data-i18n="fontMono">Mono</option>
+          <option value="dyslexic" data-i18n="fontDyslexic">OpenDyslexic</option>
+        </select>
+      </label>
+      <label class="field"><span data-i18n="motion">Motion</span>
+        <select class="input" id="motion-choice">
+          <option value="system" data-i18n="motionSystem">Follow system</option>
+          <option value="reduce" data-i18n="motionReduce">Reduce motion</option>
+        </select>
+      </label>
+      <p class="field-label" id="density-label" data-i18n="density">Message density</p>
+      <fieldset class="segmented" id="density-options" aria-labelledby="density-label">
+        <label><input type="radio" name="density" value="compact"> <span data-i18n="compact">Compact</span></label>
+        <label><input type="radio" name="density" value="comfortable"> <span data-i18n="comfortable">Comfortable</span></label>
+        <label><input type="radio" name="density" value="spacious"> <span data-i18n="spacious">Spacious</span></label>
+      </fieldset>
+    </section>
+
+    <section class="dialog__section" aria-labelledby="settings-profile">
+      <h3 id="settings-profile" data-i18n="profile">Profile</h3>
+      <label class="field"><span data-i18n="displayName">Your name</span><input class="input" id="profile-name" autocomplete="name"></label>
+      <label class="field"><span data-i18n="callName">What to call you</span><input class="input" id="profile-call"></label>
+      <label class="field"><span data-i18n="role">Work or role</span><input class="input" id="profile-role"></label>
+      <label class="field"><span data-i18n="instructions">Custom instructions</span><textarea class="input" id="profile-instructions" rows="3"></textarea></label>
+      <p class="field-hint" data-i18n="instructionsHint">Sent as text you wrote. This cannot turn on tools or permissions.</p>
+      <h4 data-i18n="styles">Response styles</h4>
+      <div class="inline-add">
+        <input class="input" id="style-name" data-i18n-placeholder="styleName" placeholder="Style name">
+        <input class="input" id="style-text" data-i18n-placeholder="styleText" placeholder="How replies should sound">
+        <button type="button" class="button button--secondary button--small" id="style-add" data-i18n="addStyle">Add style</button>
+      </div>
+      <ul class="setting-list" id="style-list"></ul>
+    </section>
+
+    <section class="dialog__section" aria-labelledby="settings-projects">
+      <h3 id="settings-projects" data-i18n="projects">Projects</h3>
+      <div class="inline-add">
+        <input class="input" id="project-name" data-i18n-placeholder="projectName" placeholder="Project name">
+        <input class="input" id="project-instructions" data-i18n-placeholder="projectInstructions" placeholder="Project instructions">
+        <button type="button" class="button button--secondary button--small" id="project-add" data-i18n="addProject">Add project</button>
+      </div>
+      <ul class="setting-list" id="project-list"></ul>
+    </section>
+
+    <section class="dialog__section" aria-labelledby="settings-memory">
+      <h3 id="settings-memory" data-i18n="memory">Memory</h3>
+      <fieldset class="segmented" id="memory-mode">
+        <legend class="visually-hidden" data-i18n="memory">Memory</legend>
+        <label><input type="radio" name="memory" value="off"> <span data-i18n="memoryOff">Off</span></label>
+        <label><input type="radio" name="memory" value="paused"> <span data-i18n="memoryPaused">Paused</span></label>
+        <label><input type="radio" name="memory" value="on"> <span data-i18n="memoryOn">On</span></label>
+      </fieldset>
+      <p class="field-hint" data-i18n="memoryHint"></p>
+      <div class="inline-add">
+        <input class="input" id="memory-text" data-i18n-placeholder="memoryText" placeholder="Something to remember">
+        <button type="button" class="button button--secondary button--small" id="memory-add" data-i18n="addMemory">Add</button>
+      </div>
+      <ul class="setting-list" id="memory-list"></ul>
+    </section>
+
+    <section class="dialog__section" aria-labelledby="settings-language">
+      <h3 id="settings-language" data-i18n="language">Language</h3>
+      <label class="field"><span data-i18n="interfaceLanguage">Interface language</span>
+        <select class="input" id="lang-interface">
+          <option value="en">English</option>
+          <option value="es">Español</option>
+          <option value="ar">العربية</option>
+        </select>
+      </label>
+      <label class="field"><span data-i18n="responseLanguage">Response language</span>
+        <select class="input" id="lang-response">
+          <option value="auto" data-i18n="auto">Automatic</option>
+          <option value="en" data-i18n="english">English</option>
+          <option value="es" data-i18n="spanish">Spanish</option>
+          <option value="ar" data-i18n="arabic">Arabic</option>
+        </select>
+      </label>
+      <label class="field"><span data-i18n="spokenLanguage">Spoken language</span>
+        <select class="input" id="lang-spoken">
+          <option value="en-US">English (US)</option>
+          <option value="es-MX">Español (MX)</option>
+          <option value="ar-SA">العربية</option>
+        </select>
+      </label>
+      <label class="field"><span data-i18n="localeLabel">Dates and numbers</span>
+        <select class="input" id="lang-locale">
+          <option value="system" data-i18n="system">System</option>
+          <option value="en-US">en-US</option>
+          <option value="es-MX">es-MX</option>
+          <option value="ar-EG">ar-EG</option>
+        </select>
+      </label>
+      <p class="field-hint" id="voice-note" data-i18n="voiceNote"></p>
+    </section>
+
+    <section class="dialog__section" aria-labelledby="settings-notify">
+      <h3 id="settings-notify" data-i18n="notifications">Notifications</h3>
+      <label class="check"><input type="checkbox" id="notify-done"> <span data-i18n="notifyDone">Notify when a reply finishes</span></label>
+      <label class="field"><span data-i18n="quietStart">Quiet hours start</span><input class="input" id="quiet-start" type="time" value=""></label>
+      <label class="field"><span data-i18n="quietEnd">Quiet hours end</span><input class="input" id="quiet-end" type="time"></label>
+      <label class="field"><span data-i18n="breakEvery">Break reminder, in minutes</span><input class="input" id="break-minutes" inputmode="numeric" placeholder="30"></label>
+      <p class="field-hint" data-i18n="breakHint"></p>
+    </section>
+
+    <section class="dialog__section" aria-labelledby="settings-model">
+      <h3 id="settings-model" data-i18n="model">Model</h3>
+      <dl class="facts">
+        <dt data-i18n="model">Model</dt><dd id="settings-model-name"></dd>
+        <dt data-i18n="mode">Mode</dt><dd id="settings-model-mode"></dd>
+        <dt data-i18n="provider">Provider</dt><dd id="settings-provider"></dd>
+      </dl>
+      <label class="field"><span data-i18n="model">Model</span>
+        <select class="input" id="model-select"></select>
+      </label>
+      <p class="field-hint" data-i18n="modelPlaceholders">anielle-spark, anielle-flow and anielle-deep are placeholder names. No real model is connected. Mock mode replies either way. A live endpoint is sent the name you select.</p>
+      <label class="check"><input type="checkbox" id="stream-toggle"> <span data-i18n="streamReplies">Stream replies</span></label>
+      <div class="inline-add">
+        <input class="input" id="model-choice" data-i18n-placeholder="modelName" placeholder="Add a model name">
+        <button type="button" class="button button--secondary button--small" id="model-add" data-i18n="addModel">Add</button>
+      </div>
+      <ul class="setting-list" id="model-list"></ul>
+      <button type="button" class="button button--ghost button--small" id="model-reset" data-i18n="configuredModel">Use the configured model</button>
+    </section>
+
+    <section class="dialog__section" aria-labelledby="settings-data">
+      <h3 id="settings-data" data-i18n="yourData">Your data</h3>
+      <p data-i18n="dataStored"></p>
+      <p id="settings-data-sent"></p>
+      <p data-i18n="privacyLimits"></p>
+      <button type="button" class="button button--secondary" id="export-data" data-i18n="exportData">Download my data</button>
+    </section>
+    </div>
+    <div class="toast" id="settings-toast" role="status" aria-live="polite" hidden>
+      <span id="settings-toast-text"></span>
+      <button type="button" class="button button--small button--secondary" id="settings-undo" data-i18n="undo">Undo</button>
+    </div>
+  </dialog>
+
+  <dialog class="dialog dialog--confirm" id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="dialog__header">
+      <h2 class="dialog__title" id="confirm-title" data-i18n="deleteTitle">Delete this chat?</h2>
+    </div>
+    <div class="dialog__body">
+      <section class="dialog__section">
+        <p id="confirm-text"></p>
+        <div class="confirm-actions">
+          <button type="button" class="button button--secondary" id="confirm-cancel" data-i18n="cancel">Cancel</button>
+          <button type="button" class="button button--danger" id="confirm-ok" data-i18n="delete">Delete</button>
+        </div>
+      </section>
+    </div>
+  </dialog>
+</body>
+</html>
